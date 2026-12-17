@@ -16,5 +16,9 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application"
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "routes": [
+    { "pattern": "spy.rentao.me", "custom_domain": true },
+    { "pattern": "spy.retompi.com", "custom_domain": true }
+  ]
 }
