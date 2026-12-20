@@ -2,9 +2,11 @@
 # client, then deploy the Worker that serves it).
 #
 # Repo secrets:
-#   CLOUDFLARE_API_TOKEN   Workers Scripts edit (account); Workers Routes edit
-#                          and Zone read on the zones in worker/wrangler.jsonc
+#   CLOUDFLARE_API_TOKEN   Workers Scripts edit on the account
 #   CLOUDFLARE_ACCOUNT_ID
+#
+# The custom domains are bound in Cloudflare and never named in this repo, so
+# the public run logs don't show them; deploys leave the bindings in place.
 name: Deploy
 
 on:
