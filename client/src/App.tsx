@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Header from '@/components/Header';
 import Toast from '@/components/Toast';
+import Screen, { Dots } from '@/components/Screen';
 import HomeScreen from '@/screens/HomeScreen';
 import LobbyScreen from '@/screens/LobbyScreen';
 import RevealScreen from '@/screens/RevealScreen';
@@ -10,12 +11,15 @@ import VoteScreen from '@/screens/VoteScreen';
 import VoteResultScreen from '@/screens/VoteResultScreen';
 import BlankGuessScreen from '@/screens/BlankGuessScreen';
 import ResultScreen from '@/screens/ResultScreen';
-import { resumeSession } from '@/lib/socket';
+import { hasResumableSession, resumeSession } from '@/lib/socket';
+import { screenKey } from '@/lib/screenTransition';
 import { bindSocket, useStore } from '@/store';
+
+/** Give up on a silent resume after this long and show Home. */
+const RESUME_TIMEOUT_MS = 8000;
 
 export default function App() {
   const { i18n } = useTranslation();
-  const connected = useStore((s) => s.connected);
   const token = useStore((s) => s.token);
   const selfId = useStore((s) => s.selfId) ?? '';
   const roomState = useStore((s) => s.roomState);
@@ -28,11 +32,23 @@ export default function App() {
 
   // On a fresh page load, silently re-join the room from the last session
   // (reload / PWA relaunch) so mid-game players don't land back on Home.
+  // Until the room's state arrives, show "rejoining" instead of flashing Home.
+  const [resuming, setResuming] = useState(hasResumableSession);
   useEffect(() => {
-    void resumeSession(token);
+    void resumeSession(token).then((ok) => {
+      if (!ok) setResuming(false);
+    });
     // Boot-time only: the token is stable for the life of the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (roomState) setResuming(false);
+  }, [roomState]);
+  useEffect(() => {
+    if (!resuming) return;
+    const id = setTimeout(() => setResuming(false), RESUME_TIMEOUT_MS);
+    return () => clearTimeout(id);
+  }, [resuming]);
 
   // Keep <html lang> in sync with the active language.
   useEffect(() => {
@@ -40,11 +56,28 @@ export default function App() {
     document.documentElement.lang = lng;
   }, [i18n.language]);
 
+  // On a screen change: start at the top, and move focus to the new title so
+  // screen readers announce the new step (unless a field took focus itself).
+  // Runs inside the view transition's update, before the "after" snapshot.
+  const key = resuming && !roomState ? 'resuming' : screenKey(roomState);
+  const firstScreen = useRef(true);
+  useLayoutEffect(() => {
+    if (firstScreen.current) {
+      firstScreen.current = false;
+      return;
+    }
+    window.scrollTo(0, 0);
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) {
+      document.querySelector<HTMLElement>('[data-screen-title]')?.focus({ preventScroll: true });
+    }
+  }, [key]);
+
   const me = roomState?.players.find((p) => p.id === selfId);
   const isHost = !!me?.isHost;
 
   const renderScreen = () => {
-    if (!roomState) return <HomeScreen />;
+    if (!roomState) return resuming ? <ResumingScreen /> : <HomeScreen />;
 
     switch (roomState.phase) {
       case 'lobby':
@@ -103,32 +136,23 @@ export default function App() {
   return (
     <>
       <Header />
-      {/* Subtle reconnecting banner — only meaningful once we're in a room
-          (on Home there is no socket to reconnect). */}
-      {!connected && roomState && (
-        <div className="safe-x z-10">
-          <div className="mx-auto -mt-1 mb-1 w-full max-w-md">
-            <ReconnectBanner />
-          </div>
-        </div>
-      )}
       {renderScreen()}
-      <footer className="safe-x safe-bottom pt-1 text-center">
-        <span className="label normal-case tracking-[0.14em] text-paper-dim">
-          Built by Opus 4.8 · Tuned by Fable 5
-        </span>
+      <footer className="safe-x safe-bottom pt-3 text-center">
+        <p className="text-xs text-paper-faint">Built by Opus 5.5 · Tuned by Fable 5.2</p>
       </footer>
       <Toast />
     </>
   );
 }
 
-function ReconnectBanner() {
+function ResumingScreen() {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center justify-center gap-2 rounded-full bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-200 ring-1 ring-amber-400/30">
-      <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" />
-      {t('common.offline')}
-    </div>
+    <Screen center>
+      <p role="status" className="flex items-center justify-center gap-3 text-base text-paper-dim">
+        <Dots />
+        {t('common.resuming')}
+      </p>
+    </Screen>
   );
 }

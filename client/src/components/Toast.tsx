@@ -5,7 +5,10 @@ import { useStore } from '@/store';
 
 const VISIBLE_MS = 3200;
 
-/** Bottom toast that surfaces `lastError` via i18n, then auto-dismisses. */
+/**
+ * Error toast at the top of the screen (the bottom holds the action bar),
+ * surfacing `lastError` via i18n, then auto-dismissing. Tap to dismiss early.
+ */
 export default function Toast() {
   const { t } = useTranslation();
   const lastError = useStore((s) => s.lastError);
@@ -30,18 +33,22 @@ export default function Toast() {
 
   return (
     <div
-      className="safe-x pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+      className="safe-x safe-top pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center"
       role="alert"
       aria-live="assertive"
     >
       <div
         className={clsx(
-          'pointer-events-auto flex w-full max-w-md items-center gap-3 border border-alert bg-noir-900 px-4 py-3 text-sm text-paper transition-all duration-200',
-          shown ? 'translate-y-0 opacity-100' : 'translate-y-3 opacity-0',
+          'pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-sm border border-alert/70 bg-noir-900 px-4 py-3 text-base text-paper',
+          'transition-[opacity,transform] duration-200 ease-out',
+          shown ? 'translate-y-0 opacity-100' : 'opacity-0 motion-safe:-translate-y-2',
         )}
         onClick={() => setShown(false)}
       >
-        <span className="font-mono font-bold text-alert">//</span>
+        <svg viewBox="0 0 20 20" className="mt-0.5 h-5 w-5 shrink-0 text-alert" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+          <circle cx="10" cy="10" r="8" />
+          <path d="M10 5.5v5.5M10 13.6v.4" strokeLinecap="round" />
+        </svg>
         <span className="flex-1">{message}</span>
       </div>
     </div>

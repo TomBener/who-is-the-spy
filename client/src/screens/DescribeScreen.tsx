@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import type { RoomState, SecretAssignment } from '@spy/shared';
-import Screen from '@/components/Screen';
-import Card from '@/components/Card';
+import Screen, { SectionTitle } from '@/components/Screen';
 import Button from '@/components/Button';
 import WordPeek from '@/components/WordPeek';
 import { socket } from '@/lib/socket';
+import { stepOf, useActionLock } from '@/lib/useActionLock';
 
 interface Props {
   roomState: RoomState;
@@ -15,9 +15,35 @@ interface Props {
   selfId: string;
 }
 
+/** Visual-only countdown for one speaker; remounted per speaker. */
+function SpeakerTimer({ total }: { total: number }) {
+  const { t } = useTranslation();
+  const [remaining, setRemaining] = useState(total);
+  useEffect(() => {
+    const id = setInterval(() => setRemaining((r) => (r > 0 ? r - 1 : 0)), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const up = remaining <= 0;
+
+  return (
+    <div className="mt-5 w-full">
+      <div className={clsx('h-1.5 w-full overflow-hidden rounded-full', up ? 'bg-alert/40' : 'bg-noir-700')}>
+        <div
+          className={clsx('timer-fill h-full', up ? 'bg-alert' : 'bg-amber')}
+          style={{ transform: `scaleX(${remaining / total})` }}
+        />
+      </div>
+      <p className={clsx('mt-2 text-sm tabular-nums', up ? 'text-alert' : 'text-paper-dim')}>
+        {up ? t('describe.timeUp') : t('describe.timeLeft', { seconds: remaining })}
+      </p>
+    </div>
+  );
+}
+
 export default function DescribeScreen({ roomState, secret, isHost, selfId }: Props) {
   const { t } = useTranslation();
   const { speakingOrder, currentSpeaker, players, config, round, pk } = roomState;
+  const [advancing, runAdvance] = useActionLock(stepOf(roomState));
 
   const byId = new Map(players.map((p) => [p.id, p]));
   const currentId = speakingOrder[currentSpeaker];
@@ -25,124 +51,116 @@ export default function DescribeScreen({ roomState, secret, isHost, selfId }: Pr
   const isMyTurn = currentId === selfId;
   const isLastSpeaker = currentSpeaker >= speakingOrder.length - 1;
 
-  // Visual-only countdown. Resets whenever the speaker (or round) changes.
-  const [remaining, setRemaining] = useState(config.descriptionTimer);
-  useEffect(() => {
-    if (config.descriptionTimer <= 0) return;
-    setRemaining(config.descriptionTimer);
-    const id = setInterval(() => {
-      setRemaining((r) => (r > 0 ? r - 1 : 0));
-    }, 1000);
-    return () => clearInterval(id);
-  }, [config.descriptionTimer, currentSpeaker, round]);
-
   return (
-    <Screen>
-      <div className="flex items-center justify-between">
-        <span className="label">// {pk ? t('describe.pkTitle') : t('describe.title')}</span>
-      </div>
-      {pk && (
-        <p className="label normal-case text-amber">{t('describe.pkHint')}</p>
-      )}
-
+    <Screen
+      kicker={t('common.round', { n: round })}
+      aside={`${Math.min(currentSpeaker + 1, speakingOrder.length)} / ${speakingOrder.length}`}
+      title={pk ? t('describe.pkTitle') : t('describe.title')}
+      subtitle={pk ? t('describe.pkHint') : undefined}
+      actions={
+        isHost ? (
+          <Button
+            onClick={() => runAdvance(() => socket.emit('phase:next'))}
+            aria-disabled={advancing || undefined}
+          >
+            {isLastSpeaker ? t('describe.goToVote') : t('describe.nextSpeaker')}
+          </Button>
+        ) : undefined
+      }
+    >
       {/* Now speaking */}
-      <Card
+      <section
         className={clsx(
-          'flex flex-col items-center gap-2 text-center',
-          isMyTurn && 'border-amber',
+          'panel flex flex-col items-center rounded-sm px-5 py-6 text-center transition-colors duration-150',
+          isMyTurn && 'border-amber motion-safe:animate-turn-flare',
         )}
       >
-        <span className="label text-paper-faint">{t('describe.now')}</span>
-        <span className="font-mono text-3xl font-extrabold tracking-wide text-amber">
-          {currentPlayer?.name ?? '—'}
-        </span>
-        {isMyTurn && (
-          <span className="label border border-amber/60 px-2 py-0.5 text-amber">
-            {t('describe.youAreUp')}
-          </span>
-        )}
-        {config.descriptionTimer > 0 && (
-          <div className="mt-2 w-full">
-            <div className="h-1.5 w-full overflow-hidden border border-noir-700 bg-noir-950">
-              <div
-                className={clsx(
-                  'h-full transition-all duration-1000 ease-linear',
-                  remaining > 0 ? 'bg-amber' : 'bg-alert',
-                )}
-                style={{
-                  width: `${(remaining / config.descriptionTimer) * 100}%`,
-                }}
-              />
-            </div>
-            <p
-              className={clsx(
-                'label mt-1.5 normal-case tabular-nums',
-                remaining > 0 ? 'text-paper-dim' : 'text-alert',
-              )}
-            >
-              {remaining > 0
-                ? t('describe.timeLeft', { seconds: remaining })
-                : t('describe.timeUp')}
+        {/* Announces each new speaker (the timer stays outside: it would
+            be read out every second). */}
+        <div aria-live="polite" className="flex max-w-full flex-col items-center">
+          <p className="text-sm text-paper-dim">{t('describe.now')}</p>
+          {/* Keyed by speaker: each new name slides in. */}
+          <p
+            key={currentId}
+            className="mt-1 max-w-full break-words text-[2.5rem] font-extrabold leading-tight text-amber motion-safe:animate-rise-in motion-reduce:animate-fade-in"
+          >
+            {currentPlayer?.name ?? '—'}
+          </p>
+          {isMyTurn && (
+            <p className="mt-3 rounded-sm bg-amber px-3 py-1 text-sm font-semibold text-noir-950">
+              {t('describe.youAreUp')}
             </p>
-          </div>
+          )}
+        </div>
+        {config.descriptionTimer > 0 && (
+          <SpeakerTimer key={`${round}|${currentSpeaker}`} total={config.descriptionTimer} />
         )}
-      </Card>
+      </section>
 
-      {/* Interrogation queue */}
-      <Card>
-        <h3 className="label mb-3 text-paper">{t('describe.order')}</h3>
-        <ol className="flex flex-col">
+      <WordPeek secret={secret} />
+
+      {/* Speaking order */}
+      <section>
+        <SectionTitle>{t('describe.order')}</SectionTitle>
+        <ol className="flex flex-col gap-1">
           {speakingOrder.map((id, idx) => {
             const p = byId.get(id);
             if (!p) return null;
             const isCurrent = idx === currentSpeaker;
             const isDone = idx < currentSpeaker;
+            const isNext = idx === currentSpeaker + 1;
             return (
               <li
                 key={id}
+                aria-current={isCurrent ? 'step' : undefined}
                 className={clsx(
-                  'flex items-center gap-3 border-b border-noir-700 px-2 py-2 transition last:border-b-0',
-                  isCurrent && 'border-l-2 border-l-amber bg-noir-800',
-                  isDone && 'opacity-45',
+                  'flex min-h-[44px] items-center gap-3 rounded-sm px-3 transition-colors duration-150',
+                  isCurrent ? 'bg-noir-800' : 'bg-transparent',
                 )}
               >
                 <span
                   className={clsx(
-                    'label w-6 shrink-0 tabular-nums',
+                    'w-5 shrink-0 font-mono text-xs tabular-nums',
                     isCurrent ? 'text-amber' : 'text-paper-faint',
                   )}
                 >
-                  {String(idx + 1).padStart(2, '0')}
+                  {idx + 1}
                 </span>
                 <span
                   className={clsx(
-                    'flex-1 truncate text-sm',
-                    isCurrent ? 'font-bold text-amber' : 'text-paper-dim',
+                    'min-w-0 flex-1 truncate',
+                    isCurrent ? 'font-semibold text-amber' : isDone ? 'text-paper-faint' : 'text-paper',
                   )}
                 >
                   {p.name}
-                  {id === selfId && ` · ${t('common.you')}`}
+                  {id === selfId && (
+                    <span className="font-normal text-paper-dim"> · {t('common.you')}</span>
+                  )}
                 </span>
-                <span className="label text-paper-faint">
-                  {isDone
-                    ? t('describe.done')
-                    : isCurrent
-                      ? t('describe.now')
-                      : t('describe.upNext')}
+                <span
+                  className={clsx(
+                    'shrink-0 text-sm',
+                    isCurrent ? 'text-amber' : 'text-paper-faint',
+                  )}
+                >
+                  {isDone ? (
+                    <span className="inline-flex items-center gap-1">
+                      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                        <path d="M3 8.5l3.2 3.2L13 4.5" />
+                      </svg>
+                      {t('describe.done')}
+                    </span>
+                  ) : isCurrent ? (
+                    t('describe.now')
+                  ) : isNext ? (
+                    t('describe.upNext')
+                  ) : null}
                 </span>
               </li>
             );
           })}
         </ol>
-      </Card>
-
-      <WordPeek secret={secret} />
-
-      {isHost && (
-        <Button onClick={() => socket.emit('phase:next')}>
-          {isLastSpeaker ? t('describe.goToVote') : t('describe.nextSpeaker')}
-        </Button>
-      )}
+      </section>
     </Screen>
   );
 }

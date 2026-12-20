@@ -1,11 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import type { Role, RoomState } from '@spy/shared';
-import Screen from '@/components/Screen';
-import Card from '@/components/Card';
+import Screen, { SectionTitle, WaitingNote } from '@/components/Screen';
 import Button from '@/components/Button';
 import Stamp from '@/components/Stamp';
 import { socket } from '@/lib/socket';
+import { stepOf, useActionLock } from '@/lib/useActionLock';
 
 interface Props {
   roomState: RoomState;
@@ -19,6 +19,7 @@ const roleOrder: Record<Role, number> = { undercover: 0, blank: 1, civilian: 2 }
 export default function ResultScreen({ roomState, isHost, selfId }: Props) {
   const { t } = useTranslation();
   const { winner, revealWords, eliminated, revealRoles, players } = roomState;
+  const [restarting, runRestart] = useActionLock(stepOf(roomState));
 
   const roster = revealRoles
     ? players
@@ -32,71 +33,78 @@ export default function ResultScreen({ roomState, isHost, selfId }: Props) {
   const blankComeback = winner === 'undercover' && eliminated?.role === 'blank';
 
   return (
-    <Screen center>
-      <Card className="flex flex-col items-center gap-4 text-center">
-        <Stamp color={civiliansWin ? 'amber' : 'alert'} className="animate-stamp-in text-base">
-          结案 · CASE CLOSED
-        </Stamp>
+    <Screen
+      actions={
+        isHost ? (
+          <Button
+            onClick={() => runRestart(() => socket.emit('game:restart'))}
+            aria-disabled={restarting || undefined}
+          >
+            {t('result.playAgain')}
+          </Button>
+        ) : (
+          <WaitingNote>{t('common.waitingHost')}</WaitingNote>
+        )
+      }
+    >
+      <section className="flex flex-col items-center gap-4 pb-2 pt-4 text-center">
+        <Stamp color={civiliansWin ? 'amber' : 'alert'}>{t('result.stamp')}</Stamp>
         <h2
+          data-screen-title
+          tabIndex={-1}
           className={clsx(
-            'text-3xl font-extrabold tracking-[0.06em]',
+            'text-[2.25rem] font-extrabold leading-tight',
             civiliansWin ? 'text-paper' : 'text-alert',
           )}
         >
           {civiliansWin ? t('result.civiliansWin') : t('result.undercoverWin')}
         </h2>
-        <p className="text-sm text-paper-dim">
+        <p className="max-w-[20rem] text-base text-paper-dim">
           {civiliansWin
             ? t('result.civiliansWinBody')
             : blankComeback
               ? t('result.blankWinBody')
               : t('result.undercoverWinBody')}
         </p>
-      </Card>
+      </section>
 
       {revealWords && (
-        <Card>
-          <h3 className="label mb-3 text-center text-paper">{t('result.words')}</h3>
-          <div className="grid grid-cols-2 gap-px bg-noir-700">
-            <div className="bg-noir-850 p-4 text-center">
-              <p className="label text-paper-faint">{t('result.civilianWord')}</p>
-              <p className="mt-2 break-all font-mono text-lg font-bold text-paper">
-                {revealWords.civilian}
-              </p>
+        <section>
+          <SectionTitle>{t('result.words')}</SectionTitle>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="panel rounded-sm px-4 py-4 text-center">
+              <p className="text-sm text-paper-dim">{t('result.civilianWord')}</p>
+              <p className="mt-1.5 break-all text-xl font-bold text-paper">{revealWords.civilian}</p>
             </div>
-            <div className="bg-noir-850 p-4 text-center">
-              <p className="label text-alert/80">{t('result.undercoverWord')}</p>
-              <p className="mt-2 break-all font-mono text-lg font-bold text-alert">
-                {revealWords.undercover}
-              </p>
+            <div className="panel rounded-sm border-alert/50 px-4 py-4 text-center">
+              <p className="text-sm text-alert">{t('result.undercoverWord')}</p>
+              <p className="mt-1.5 break-all text-xl font-bold text-alert">{revealWords.undercover}</p>
             </div>
           </div>
-        </Card>
+        </section>
       )}
 
       {/* Who was who — the whole point of the reveal, especially when the
           undercover won and was never voted out. */}
       {roster.length > 0 && (
-        <Card>
-          <h3 className="label mb-3 text-center text-paper">{t('result.roles')}</h3>
+        <section>
+          <SectionTitle>{t('result.roles')}</SectionTitle>
           <ul className="flex flex-col">
             {roster.map((p) => (
               <li
                 key={p.id}
-                className="flex items-center gap-3 border-b border-noir-700 px-1 py-2 last:border-b-0"
+                className="flex min-h-[44px] items-center gap-3 border-b border-noir-800 last:border-b-0"
               >
-                <span
-                  className={clsx(
-                    'flex-1 truncate text-sm',
-                    p.alive ? 'text-paper' : 'text-paper-faint line-through',
-                  )}
-                >
-                  {p.name}
-                  {p.id === selfId && ` · ${t('common.you')}`}
+                <span className="min-w-0 flex-1 truncate">
+                  <span className={p.alive ? 'text-paper' : 'text-paper-faint line-through'}>
+                    {p.name}
+                  </span>
+                  {p.id === selfId && <span className="text-paper-dim"> · {t('common.you')}</span>}
                 </span>
+                {!p.alive && <span className="shrink-0 text-sm text-paper-faint">{t('common.out')}</span>}
                 <span
                   className={clsx(
-                    'label shrink-0 border px-1.5 py-0.5 leading-none',
+                    'shrink-0 rounded-sm border px-2 py-0.5 text-sm',
                     p.role === 'civilian'
                       ? 'border-noir-600 text-paper-dim'
                       : 'border-alert/60 text-alert',
@@ -107,15 +115,7 @@ export default function ResultScreen({ roomState, isHost, selfId }: Props) {
               </li>
             ))}
           </ul>
-        </Card>
-      )}
-
-      {isHost ? (
-        <Button onClick={() => socket.emit('game:restart')}>
-          {t('result.playAgain')}
-        </Button>
-      ) : (
-        <p className="label text-center normal-case text-paper-faint">{t('common.waitingHost')}</p>
+        </section>
       )}
     </Screen>
   );

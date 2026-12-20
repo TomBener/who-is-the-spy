@@ -459,17 +459,31 @@ export async function joinRoom(payload: JoinRoomPayload): Promise<AckResult> {
 }
 
 /**
+ * The session a reload would resume, if any. Opened from an invite link / QR
+ * for a different room: that's where the player wants to go, so the old room
+ * is not resumed.
+ */
+function resumableSession(): StoredSession | null {
+  const session = getSession();
+  if (!session) return null;
+  const linked = new URLSearchParams(location.search).get('code')?.trim().toUpperCase();
+  if (linked && linked !== session.code.toUpperCase()) return null;
+  return session;
+}
+
+/** True when the app is about to re-join a room on boot (show "rejoining", not Home). */
+export function hasResumableSession(): boolean {
+  return resumableSession() !== null;
+}
+
+/**
  * Try to re-join the room recorded in the last session (page reload / PWA
  * relaunch). Silent: a stale or missing session just clears itself. Returns
  * true when a resume was attempted successfully.
  */
 export async function resumeSession(token: string): Promise<boolean> {
-  const session = getSession();
-  if (!session) return false;
-  // Opened from an invite link / QR for a different room: that's where the
-  // player wants to go, so don't pull them back into the old one.
-  const linked = new URLSearchParams(location.search).get('code')?.trim().toUpperCase();
-  if (linked && linked !== session.code.toUpperCase()) {
+  const session = resumableSession();
+  if (!session) {
     clearSession();
     return false;
   }

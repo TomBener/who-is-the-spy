@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import clsx from 'clsx';
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
+type Variant = 'primary' | 'secondary' | 'ghost';
 type Size = 'md' | 'lg';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -11,26 +11,31 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   children: ReactNode;
 }
 
-// Sharp, official-looking action keys. Uppercase + tracking for the "stencil"
-// feel; depth via borders, not glow.
+// Sharp, solid action keys. Sentence case in the UI font: wide tracking and
+// caps pull Chinese labels apart. Depth via borders, not glow. Only color,
+// opacity and a 1px press move are animated.
 const base =
-  'no-select inline-flex items-center justify-center gap-2 rounded-sm font-bold uppercase ' +
-  'tracking-[0.12em] transition active:translate-y-px focus:outline-none focus-visible:ring-2 ' +
-  'focus-visible:ring-amber/60 disabled:opacity-35 disabled:pointer-events-none disabled:active:translate-y-0';
+  'no-select inline-flex items-center justify-center gap-2 rounded-sm border font-semibold ' +
+  'transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out ' +
+  'active:translate-y-px disabled:pointer-events-none ' +
+  'aria-disabled:cursor-default';
 
 const sizes: Record<Size, string> = {
-  md: 'min-h-[44px] px-4 text-[13px]',
-  lg: 'min-h-[52px] px-5 text-sm',
+  md: 'min-h-[44px] px-4 text-sm',
+  lg: 'min-h-[52px] px-5 text-base',
 };
 
 const variants: Record<Variant, string> = {
+  // Disabled primary turns neutral: dimmed amber reads as muddy brown.
   primary:
-    'bg-amber text-noir-950 border border-amber-600 hover:bg-amber-400 active:bg-amber-600',
+    'border-amber-600 bg-amber text-noir-950 hover:bg-amber-400 active:bg-amber-600 ' +
+    'disabled:border-noir-700 disabled:bg-noir-850 disabled:text-paper-faint',
   secondary:
-    'bg-transparent text-paper border border-noir-600 hover:border-amber hover:text-amber active:bg-noir-800',
-  ghost: 'bg-transparent text-paper-dim hover:text-paper active:bg-noir-800',
-  danger:
-    'bg-alert text-white border border-alert-600 hover:bg-alert-400 active:bg-alert-600',
+    'border-noir-600 bg-noir-900 text-paper hover:border-noir-500 hover:bg-noir-850 active:bg-noir-800 ' +
+    'disabled:opacity-40',
+  ghost:
+    'border-transparent bg-transparent text-paper-dim hover:text-paper active:bg-noir-850 ' +
+    'disabled:opacity-40',
 };
 
 export default function Button({

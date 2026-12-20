@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { RoomState, SecretAssignment } from '@spy/shared';
 import { socket } from './lib/socket';
 import { getSeatToken } from './lib/playerId';
+import { applyUpdate, screenKey } from './lib/screenTransition';
 
 interface SpyStore {
   connected: boolean;
@@ -40,7 +41,7 @@ export const useStore = create<SpyStore>((set) => ({
   clearError: () => set({ lastError: null }),
   leaveRoom: () => {
     socket.emit('room:leave');
-    set({ roomState: null, secret: null, selfId: null });
+    applyUpdate(() => set({ roomState: null, secret: null, selfId: null }), true);
   },
 }));
 
@@ -62,12 +63,20 @@ export function bindSocket(): void {
   socket.on('connect', () => setConnected(true));
   socket.on('disconnect', () => setConnected(false));
 
-  socket.on('room:state', (state) => setRoomState(state));
-  socket.on('you:secret', (secret) => setSecret(secret));
-  socket.on('you:id', (id) => setSelfId(id));
+  // A state that changes the screen cross-fades into place (see
+  // lib/screenTransition.ts); updates within a screen apply at once.
+  socket.on('room:state', (state) => {
+    const changes = screenKey(useStore.getState().roomState) !== screenKey(state);
+    applyUpdate(() => setRoomState(state), changes);
+  });
+  socket.on('you:secret', (secret) => applyUpdate(() => setSecret(secret), false));
+  socket.on('you:id', (id) => applyUpdate(() => setSelfId(id), false));
   // The room is gone (destroyed, or we left): drop back to the home screen.
   socket.on('room:closed', () => {
-    useStore.setState({ roomState: null, secret: null, selfId: null });
+    applyUpdate(
+      () => useStore.setState({ roomState: null, secret: null, selfId: null }),
+      useStore.getState().roomState !== null,
+    );
   });
   socket.on('error', (e) => setError(e.code || 'generic'));
 }

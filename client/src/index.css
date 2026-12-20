@@ -5,17 +5,24 @@
 @layer base {
   :root {
     color-scheme: dark;
+    /* Keep focused fields clear of the sticky header and the bottom action
+       bar when the browser scrolls them into view. */
+    scroll-padding-top: 5rem;
+    scroll-padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
   }
 
   html,
   body,
   #root {
-    height: 100%;
     min-height: 100%;
   }
 
   html {
     background-color: #0a0a0b;
+    /* No double-tap zoom (taps register at once); pinch zoom still works. */
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   body {
@@ -23,9 +30,11 @@
     background-color: #0a0a0b;
     color: #ece8df;
     font-family: theme('fontFamily.sans');
+    line-height: 1.55;
+    letter-spacing: 0.01em;
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -38,29 +47,29 @@
     pointer-events: none;
     background: radial-gradient(
       130% 60% at 50% -12%,
-      rgba(245, 166, 35, 0.1),
+      rgba(245, 166, 35, 0.09),
       rgba(245, 166, 35, 0) 55%
     );
   }
 
-  /* Film / paper grain over everything (subtle). */
-  body::after {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    opacity: 0.05;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    background-size: 100px 100px;
-  }
-
-  /* Keep app content above the texture layers. */
+  /* Keep app content above the spotlight layer. */
   #root {
     position: relative;
     z-index: 1;
     display: flex;
     flex-direction: column;
+    min-height: 100dvh;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li {
+    text-wrap: pretty;
   }
 
   input,
@@ -68,6 +77,20 @@
   select,
   textarea {
     font-family: inherit;
+    letter-spacing: inherit;
+  }
+
+  /* One clear keyboard focus ring everywhere (amber is 9:1 on the page). */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid #f5a623;
+    outline-offset: 2px;
+  }
+
+  /* Screen titles take focus after a screen change so screen readers
+     announce the new step; they are not controls, so no ring. */
+  [data-screen-title]:focus,
+  [data-screen-title]:focus-visible {
+    outline: none;
   }
 
   /* Native dropdowns: match the dark theme. The closed control is styled via
@@ -86,18 +109,6 @@
     background: #f5a623;
     color: #0a0a0b;
   }
-
-  /* Reduced motion: collapse the stamp / flicker / fade theatrics and the
-     redaction wipe into instant state changes. */
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-    }
-  }
 }
 
 @layer components {
@@ -106,7 +117,7 @@
     padding-top: max(0.75rem, env(safe-area-inset-top));
   }
   .safe-bottom {
-    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
   }
   .safe-x {
     padding-left: max(1rem, env(safe-area-inset-left));
@@ -119,9 +130,13 @@
     -webkit-touch-callout: none;
   }
 
-  /* Mono uppercase section label — the dossier voice. */
+  /* Small mono label for short metadata (room code, seat numbers). Never
+     for sentences. Wide tracking suits Latin caps but pulls CJK apart. */
   .label {
-    @apply font-mono text-[11px] uppercase tracking-[0.22em] text-paper-dim;
+    @apply font-mono text-xs font-medium uppercase tracking-[0.16em] text-paper-dim;
+  }
+  :lang(zh) .label {
+    letter-spacing: 0.06em;
   }
 
   /* Solid document panel (no gradient, no glass). */
@@ -129,19 +144,126 @@
     @apply border border-noir-700 bg-noir-850;
   }
 
-  /* Big tracked mono code (room code / case №). */
+  /* Big tracked mono code (room code). */
   .code {
-    @apply font-mono tabular-nums tracking-[0.35em] text-amber;
+    @apply font-mono tabular-nums tracking-[0.3em] text-amber;
   }
 
-  /* Redacted black bar. */
-  .redacted {
-    @apply bg-black;
-  }
-
-  /* Form field. */
+  /* Form field. 16px text, or iOS zooms the page in on focus. */
   .field {
-    @apply w-full border border-noir-700 bg-noir-950 px-4 py-3 font-mono text-base
-      text-paper outline-none transition placeholder:text-paper-faint focus:border-amber;
+    @apply min-h-[48px] w-full rounded-sm border border-noir-600 bg-noir-950 px-4 py-3 text-base
+      text-paper outline-none transition-colors duration-150 placeholder:text-paper-faint
+      focus:border-amber;
+  }
+
+  /* Grow a small control's hit area to 44px without growing its look. */
+  .hit-44 {
+    position: relative;
+  }
+  .hit-44::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+
+  /* Reveal card cover: wipes off to the left; a plain fade when the user
+     asks for less motion. */
+  .redaction {
+    transform-origin: left center;
+    transition: transform 320ms cubic-bezier(0.25, 1, 0.5, 1);
+  }
+  .redaction[data-open='true'] {
+    transform: scaleX(0);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .redaction {
+      transition: opacity 150ms ease-out;
+    }
+    .redaction[data-open='true'] {
+      transform: none;
+      opacity: 0;
+    }
+  }
+
+  /* Speaking-timer fill: scaled, not resized, so it never triggers layout. */
+  .timer-fill {
+    transform-origin: left center;
+    transition:
+      transform 1s linear,
+      background-color 150ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .timer-fill {
+      transition: background-color 150ms ease-out;
+    }
+  }
+
+  /* Progress fills (who has seen their word, vote tallies). */
+  .progress-fill {
+    transform-origin: left center;
+    transition: transform 300ms cubic-bezier(0.25, 1, 0.5, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress-fill {
+      transition: none;
+    }
+  }
+
+  /* Bottom action bar: content scrolls under it, so fade the edge. */
+  .action-bar {
+    view-transition-name: action-bar;
+  }
+  .action-bar::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 1.5rem;
+    pointer-events: none;
+    background: linear-gradient(to bottom, rgba(10, 10, 11, 0), #0a0a0b);
+  }
+
+  .app-header {
+    view-transition-name: app-header;
+  }
+}
+
+/* ---- Screen changes (View Transitions; see lib/screenTransition.ts) ----
+   The header and the action bar keep their place; the content between them
+   fades across with a short rise. Browsers without the API swap instantly. */
+::view-transition-old(root) {
+  animation: 140ms ease-out both vt-fade-out;
+}
+::view-transition-new(root) {
+  animation: 240ms cubic-bezier(0.25, 1, 0.5, 1) both vt-rise-in;
+}
+::view-transition-group(app-header),
+::view-transition-group(action-bar) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vt-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

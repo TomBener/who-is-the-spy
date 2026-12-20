@@ -12,7 +12,7 @@ interface QRCodeProps {
  * pass: dark-on-white code (kept dark/light for scanability) on a paper tile
  * with a hairline amber frame.
  */
-export default function QRCode({ value, size = 200, className }: QRCodeProps) {
+export default function QRCode({ value, size = 120, className }: QRCodeProps) {
   const [dataUrl, setDataUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,21 +42,20 @@ export default function QRCode({ value, size = 200, className }: QRCodeProps) {
 
   return (
     <div
-      className={clsx('border border-amber/70 bg-paper p-2', className)}
-      style={{ width: size + 20, height: size + 20 }}
-      aria-label={value}
+      className={clsx('shrink-0 rounded-sm bg-white p-2', className)}
+      style={{ width: size + 16, height: size + 16 }}
     >
       {dataUrl ? (
         <img
           src={dataUrl}
           width={size}
           height={size}
-          alt="QR code"
+          alt={value}
           className="h-full w-full"
           draggable={false}
         />
       ) : (
-        <div className="h-full w-full animate-pulse bg-noir-800/20" />
+        <div className="h-full w-full bg-noir-800/10" />
       )}
     </div>
   );
