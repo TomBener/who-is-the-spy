@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import type { RoomState, SecretAssignment } from '@spy/shared';
@@ -22,23 +22,48 @@ function initial(name: string): string {
 
 export default function VoteScreen({ roomState, secret, isHost, selfId }: Props) {
   const { t } = useTranslation();
-  const { players, round } = roomState;
+  const { players, pk } = roomState;
 
   const me = players.find((p) => p.id === selfId);
   const amAlive = !!me?.alive;
-  const candidates = players.filter((p) => p.alive && p.id !== selfId);
+  // In a PK runoff only the tied players can be voted for.
+  const candidates = players.filter(
+    (p) => p.alive && p.id !== selfId && (!pk || pk.includes(p.id)),
+  );
 
   const votedCount = players.filter((p) => p.alive && p.hasVoted).length;
   const aliveCount = players.filter((p) => p.alive).length;
 
   // Local lock: server doesn't echo *who* you picked, so remember it client-side.
+  // A vote that hasn't reached the server is re-sent after a reconnect
+  // (see lib/socket.ts), so holding the lock while it's in flight is safe.
+  // App remounts this screen per ballot (key), which resets the lock.
   const [picked, setPicked] = useState<string | null>(null);
-  // Reset the local lock at the start of each new vote round.
+  // If the person we picked left the room, the server voids that vote: pick again.
   useEffect(() => {
-    setPicked(null);
-  }, [round]);
+    if (picked && !candidates.some((p) => p.id === picked)) setPicked(null);
+  }, [picked, candidates]);
 
   const locked = picked !== null || (amAlive && !!me?.hasVoted);
+
+  // "Tally now" ends the vote for everyone, so it takes two taps while
+  // some votes are still missing: the first only arms it for a few seconds.
+  const missing = aliveCount - votedCount;
+  const [tallyArmed, setTallyArmed] = useState(false);
+  const disarmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (disarmTimer.current) clearTimeout(disarmTimer.current);
+  }, []);
+  const tallyNow = () => {
+    if (missing > 0 && !tallyArmed) {
+      setTallyArmed(true);
+      disarmTimer.current = setTimeout(() => setTallyArmed(false), 4000);
+      return;
+    }
+    if (disarmTimer.current) clearTimeout(disarmTimer.current);
+    setTallyArmed(false);
+    socket.emit('phase:next');
+  };
 
   const castVote = (targetId: string) => {
     if (locked || !amAlive) return;
@@ -59,7 +84,11 @@ export default function VoteScreen({ roomState, secret, isHost, selfId }: Props)
         </span>
       </div>
       <p className="label normal-case text-paper-dim">
-        {amAlive ? t('vote.instruction') : t('vote.cantVote')}
+        {!amAlive
+          ? t('vote.cantVote')
+          : pk
+            ? t('vote.pkInstruction')
+            : t('vote.instruction')}
       </p>
 
       {/* Suspect lineup */}
@@ -123,8 +152,10 @@ export default function VoteScreen({ roomState, secret, isHost, selfId }: Props)
       <WordPeek secret={secret} />
 
       {isHost && (
-        <Button variant="secondary" onClick={() => socket.emit('phase:next')}>
-          {t('vote.tallyNow')}
+        <Button variant={tallyArmed ? 'primary' : 'secondary'} onClick={tallyNow}>
+          {tallyArmed && missing > 0
+            ? t('vote.tallyConfirm', { count: missing })
+            : t('vote.tallyNow')}
         </Button>
       )}
     </Screen>

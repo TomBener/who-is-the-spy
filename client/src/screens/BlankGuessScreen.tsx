@@ -9,10 +9,11 @@ import { socket } from '@/lib/socket';
 
 interface Props {
   roomState: RoomState;
+  isHost: boolean;
   selfId: string;
 }
 
-export default function BlankGuessScreen({ roomState, selfId }: Props) {
+export default function BlankGuessScreen({ roomState, isHost, selfId }: Props) {
   const { t } = useTranslation();
   const { eliminated } = roomState;
 
@@ -69,6 +70,14 @@ export default function BlankGuessScreen({ roomState, selfId }: Props) {
               : t('blankGuess.waiting')}
           </p>
         </Card>
+      )}
+
+      {/* If the 白板 went offline or stalls, the host can move on (the server
+          treats it as a wrong guess). */}
+      {isHost && !amTheBlank && (
+        <Button variant="secondary" onClick={() => socket.emit('phase:next')}>
+          {t('blankGuess.skip')}
+        </Button>
       )}
     </Screen>
   );

@@ -6,10 +6,12 @@ import type {
 } from '@spy/shared';
 import { API_CREATE, DEFAULT_CONFIG, MAX_PLAYERS } from '@spy/shared';
 import type { Env } from './index.js';
-import type { SerializedRoom, ServerRoom } from './room.js';
+import type { PlayerRecord, SerializedRoom, ServerRoom } from './room.js';
 import {
   createRoom,
   deserializeRoom,
+  findByToken,
+  isLegacyRoom,
   newPlayer,
   reassignHost,
   serializeRoom,
@@ -21,6 +23,8 @@ import {
   applyConfig,
   blankGuess,
   castVote,
+  markSeen,
+  removePlayer,
   restartGame,
   secretFor,
   startGame,
@@ -28,6 +32,7 @@ import {
 
 /** The seat a socket is bound to, stashed via {@link WebSocket.serializeAttachment}. */
 interface SocketAttachment {
+  /** Public seat id (the token is checked once, in `hello`, and not kept). */
   playerId: string;
 }
 
@@ -38,6 +43,13 @@ interface SocketAttachment {
  * (and destroy the room entirely if you were alone in it).
  */
 const DISCONNECT_GRACE_MS = 30_000;
+
+/**
+ * A room nobody has been connected to for this long is deleted. Without it a
+ * game abandoned mid-round would live forever, and the app's auto-resume
+ * would keep dropping its players back into it.
+ */
+const ROOM_IDLE_TTL_MS = 3 * 60 * 60 * 1000;
 
 /**
  * One Durable Object instance == one room. Holds the authoritative
@@ -59,6 +71,12 @@ export class RoomDO extends DurableObject<Env> {
     if (this.room) return this.room;
     const stored = await this.ctx.storage.get<SerializedRoom>('room');
     if (!stored) return null;
+    if (isLegacyRoom(stored)) {
+      // Saved before seat tokens existed: its seat ids are public, so anyone
+      // could claim any seat. Drop it; the players just open a new room.
+      await this.ctx.storage.deleteAll();
+      return null;
+    }
     this.room = deserializeRoom(stored);
     return this.room;
   }
@@ -109,13 +127,13 @@ export class RoomDO extends DurableObject<Env> {
     }
 
     const body = (await request.json().catch(() => ({}))) as {
-      playerId?: string;
-      name?: string;
+      token?: unknown;
+      name?: unknown;
       lang?: string;
     };
-    const playerId = (body.playerId ?? '').trim();
-    const name = (body.name ?? '').trim();
-    if (!playerId || !name) {
+    const token = str(body.token);
+    const name = str(body.name);
+    if (!token || !name) {
       return json({ ok: false, error: 'invalid_config' }, 400);
     }
 
@@ -123,7 +141,7 @@ export class RoomDO extends DurableObject<Env> {
     // The lang chosen at create time seeds the word-bank language.
     if (body.lang === 'zh' || body.lang === 'en') config.lang = body.lang;
 
-    const room = createRoom(code, { id: playerId, name }, config);
+    const room = createRoom(code, { id: newSeatId(), token, name }, config);
     await this.persist(room);
     return json({ ok: true, code });
   }
@@ -139,19 +157,27 @@ export class RoomDO extends DurableObject<Env> {
     }
 
     const body = (await request.json().catch(() => ({}))) as {
-      playerId?: string;
-      name?: string;
+      token?: unknown;
+      name?: unknown;
     };
-    const playerId = (body.playerId ?? '').trim();
-    const name = (body.name ?? '').trim();
-    if (!playerId || !name) {
+    const token = str(body.token);
+    const name = str(body.name);
+    if (!token || !name) {
       return json({ ok: false, error: 'invalid_config' }, 400);
     }
 
-    const existing = room.players.get(playerId);
+    const nameTakenBy = (exceptId?: string) =>
+      [...room.players.values()].some(
+        (p) => p.id !== exceptId && p.name.toLowerCase() === name.toLowerCase(),
+      );
+
+    const existing = findByToken(room, token);
     if (existing) {
       // Reconnection: resume the same seat. (The socket re-binds on `hello`.)
-      existing.name = name || existing.name;
+      if (nameTakenBy(existing.id)) {
+        return json({ ok: false, error: 'name_taken' }, 409);
+      }
+      existing.name = name;
       await this.persist(room);
       return json({ ok: true, code });
     }
@@ -163,14 +189,12 @@ export class RoomDO extends DurableObject<Env> {
     if (room.players.size >= MAX_PLAYERS) {
       return json({ ok: false, error: 'room_full' }, 409);
     }
-    const taken = [...room.players.values()].some(
-      (p) => p.name.toLowerCase() === name.toLowerCase(),
-    );
-    if (taken) {
+    if (nameTakenBy()) {
       return json({ ok: false, error: 'name_taken' }, 409);
     }
 
-    room.players.set(playerId, newPlayer(playerId, name, false));
+    const id = newSeatId();
+    room.players.set(id, newPlayer(id, token, name, false));
     await this.persist(room);
     return json({ ok: true, code });
   }
@@ -191,7 +215,7 @@ export class RoomDO extends DurableObject<Env> {
 
     try {
       if (msg.t === 'hello') {
-        await this.onHello(ws, msg.playerId);
+        await this.onHello(ws, str(msg.token));
         return;
       }
 
@@ -214,20 +238,22 @@ export class RoomDO extends DurableObject<Env> {
     }
   }
 
-  /** Bind a (re)connecting socket to its seat and prime its view. */
-  private async onHello(ws: WebSocket, playerId: string): Promise<void> {
+  /** Bind a (re)connecting socket to the seat its token owns and prime its view. */
+  private async onHello(ws: WebSocket, token: string): Promise<void> {
     const room = await this.getRoom();
-    const seat = room?.players.get(playerId);
+    const seat = room ? findByToken(room, token) : undefined;
     if (!room || !seat) {
       send(ws, { t: 'error', code: 'room_not_found' });
       ws.close(1000, 'room_not_found');
       return;
     }
 
-    ws.serializeAttachment({ playerId } satisfies SocketAttachment);
+    ws.serializeAttachment({ playerId: seat.id } satisfies SocketAttachment);
     seat.connected = true;
+    seat.lastSeen = Date.now();
+    room.idleSince = null;
 
-    send(ws, { t: 'id', playerId });
+    send(ws, { t: 'id', playerId: seat.id });
     send(ws, { t: 'state', state: toRoomState(room) });
     // If a round is in progress, hand this socket its private secret.
     if (room.phase !== 'lobby') {
@@ -261,6 +287,11 @@ export class RoomDO extends DurableObject<Env> {
 
       case 'start': {
         requireHost();
+        // Don't deal a word to someone who is gone (e.g. dropped mid-game,
+        // then the host restarted and started again within the grace period).
+        if (room.phase === 'lobby') {
+          for (const p of this.goneSeats(room)) removePlayer(room, p.id);
+        }
         const emits = startGame(room);
         await this.persist(room);
         for (const e of emits) this.sendSecret(e.playerId, e.secret);
@@ -271,6 +302,11 @@ export class RoomDO extends DurableObject<Env> {
       case 'phaseNext': {
         requireHost();
         advancePhase(room);
+        break;
+      }
+
+      case 'seen': {
+        markSeen(room, playerId);
         break;
       }
 
@@ -291,6 +327,11 @@ export class RoomDO extends DurableObject<Env> {
         const emits = restartGame(room);
         await this.persist(room);
         for (const e of emits) this.sendSecret(e.playerId, e.secret);
+        // Seats that dropped mid-game were never purged (the alarm only
+        // purges in the lobby); clear the ones that are gone for good now.
+        // Ones that dropped only moments ago are left to their pending alarm.
+        for (const p of this.goneSeats(room)) removePlayer(room, p.id);
+        await this.persist(room);
         this.broadcast(room);
         return;
       }
@@ -319,6 +360,10 @@ export class RoomDO extends DurableObject<Env> {
    * page refresh / brief network blip can resume it; the alarm below handles
    * players who never come back (lobby seat purge + host handoff) after
    * {@link DISCONNECT_GRACE_MS}.
+   *
+   * A seat stays online if it still has another open socket: after a network
+   * switch the old socket's close often arrives AFTER the new socket's
+   * `hello`, and a second tab shares the seat too.
    */
   private async onDisconnect(ws: WebSocket): Promise<void> {
     const attachment = ws.deserializeAttachment() as SocketAttachment | null;
@@ -329,29 +374,52 @@ export class RoomDO extends DurableObject<Env> {
     const seat = room.players.get(playerId);
     if (!seat) return;
 
-    seat.connected = false;
+    seat.connected = this.liveSeatIds(ws).has(playerId);
+    if (!seat.connected) seat.lastSeen = Date.now();
     await this.persist(room);
     this.broadcast(room);
-    await this.ctx.storage.setAlarm(Date.now() + DISCONNECT_GRACE_MS);
+    if (!seat.connected) {
+      await this.ctx.storage.setAlarm(Date.now() + DISCONNECT_GRACE_MS);
+    }
   }
 
   /**
-   * Deferred disconnect cleanup. Runs {@link DISCONNECT_GRACE_MS} after the
-   * most recent disconnect: purges lobby seats that never reconnected
-   * (destroying an emptied room), and hands the host crown to a connected
-   * player if the host is still gone.
+   * Deferred disconnect cleanup, run {@link DISCONNECT_GRACE_MS} after a
+   * disconnect (and re-armed as needed). For seats gone longer than the
+   * grace period: marks them offline, purges them in the lobby (destroying an
+   * emptied room), and hands the host crown on if the host is one of them.
+   * Also deletes a room nobody has been connected to for
+   * {@link ROOM_IDLE_TTL_MS}.
    */
   override async alarm(): Promise<void> {
     const room = await this.getRoom();
     if (!room) return;
+    const now = Date.now();
+    const live = this.liveSeatIds();
     let changed = false;
+    let next: number | null = null;
+    const wakeAt = (t: number) => {
+      next = next === null ? t : Math.min(next, t);
+    };
+
+    // Trust the sockets, not the flags: a close/hello race may have left a
+    // flag stale in either direction. A seat without a socket that was seen
+    // within the grace period (just joined, or just dropped) is undecided.
+    for (const p of room.players.values()) {
+      let connected = p.connected;
+      if (live.has(p.id)) connected = true;
+      else if (this.isGone(p, live, now)) connected = false;
+      else wakeAt(p.lastSeen + DISCONNECT_GRACE_MS);
+      if (p.connected !== connected) {
+        p.connected = connected;
+        changed = true;
+      }
+    }
 
     if (room.phase === 'lobby') {
-      for (const p of [...room.players.values()]) {
-        if (!p.connected) {
-          room.players.delete(p.id);
-          changed = true;
-        }
+      for (const p of this.goneSeats(room, live, now)) {
+        room.players.delete(p.id);
+        changed = true;
       }
       if (room.players.size === 0) {
         this.room = null;
@@ -361,8 +429,24 @@ export class RoomDO extends DurableObject<Env> {
     }
 
     const host = room.players.get(room.hostId);
-    if (!host || !host.connected) {
+    if (!host || this.isGone(host, live, now)) {
       reassignHost(room);
+      changed = true;
+    }
+
+    if (live.size === 0) {
+      if (room.idleSince === null) {
+        room.idleSince = now;
+        changed = true;
+      }
+      if (now - room.idleSince >= ROOM_IDLE_TTL_MS) {
+        this.room = null;
+        await this.ctx.storage.deleteAll();
+        return;
+      }
+      wakeAt(room.idleSince + ROOM_IDLE_TTL_MS);
+    } else if (room.idleSince !== null) {
+      room.idleSince = null;
       changed = true;
     }
 
@@ -370,16 +454,32 @@ export class RoomDO extends DurableObject<Env> {
       await this.persist(room);
       this.broadcast(room);
     }
+    if (next !== null) await this.ctx.storage.setAlarm(next);
+  }
+
+  /** No open socket, and not seen for the whole grace period. */
+  private isGone(p: PlayerRecord, live: Set<string>, now: number): boolean {
+    return !live.has(p.id) && now - p.lastSeen >= DISCONNECT_GRACE_MS;
+  }
+
+  /** Seats that are gone for good (see {@link isGone}). */
+  private goneSeats(
+    room: ServerRoom,
+    live = this.liveSeatIds(),
+    now = Date.now(),
+  ): PlayerRecord[] {
+    return [...room.players.values()].filter((p) => this.isGone(p, live, now));
   }
 
   /**
-   * Remove a seat. If the room is now empty, wipe storage entirely. Otherwise
-   * reassign host if the leaver held it, persist and broadcast. Returns true
-   * if the room was destroyed.
+   * Remove a seat (repairing any game in progress, see {@link removePlayer}).
+   * If the room is now empty, wipe storage entirely. Otherwise reassign host
+   * if the leaver held it, persist and broadcast. Returns true if the room
+   * was destroyed.
    */
   private async removeSeat(room: ServerRoom, playerId: string): Promise<boolean> {
     const wasHost = room.hostId === playerId;
-    room.players.delete(playerId);
+    removePlayer(room, playerId);
 
     if (room.players.size === 0) {
       this.room = null;
@@ -395,12 +495,24 @@ export class RoomDO extends DurableObject<Env> {
 
   // ---------------------------- transport ----------------------------
 
-  /** Broadcast the public snapshot to every connected socket. */
+  /** Broadcast the public snapshot to every socket bound to a seat. */
   private broadcast(room: ServerRoom): void {
     const state = toRoomState(room);
     for (const ws of this.ctx.getWebSockets()) {
-      send(ws, { t: 'state', state });
+      const attachment = ws.deserializeAttachment() as SocketAttachment | null;
+      if (attachment?.playerId) send(ws, { t: 'state', state });
     }
+  }
+
+  /** Seat ids that have at least one open socket, ignoring `except`. */
+  private liveSeatIds(except?: WebSocket): Set<string> {
+    const ids = new Set<string>();
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === except || ws.readyState !== WebSocket.OPEN) continue;
+      const attachment = ws.deserializeAttachment() as SocketAttachment | null;
+      if (attachment?.playerId) ids.add(attachment.playerId);
+    }
+    return ids;
   }
 
   /**
@@ -419,6 +531,16 @@ export class RoomDO extends DurableObject<Env> {
 }
 
 // ----------------------------- helpers -----------------------------
+
+/** A trimmed string from untrusted JSON, or '' if it isn't a string. */
+function str(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** A fresh public seat id. Random so it reveals nothing about the token. */
+function newSeatId(): string {
+  return crypto.randomUUID();
+}
 
 /** JSON.stringify a server message and send it (swallowing dead-socket errors). */
 function send(ws: WebSocket, msg: ServerMsg): void {

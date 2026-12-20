@@ -16,7 +16,8 @@ import { bindSocket, useStore } from '@/store';
 export default function App() {
   const { i18n } = useTranslation();
   const connected = useStore((s) => s.connected);
-  const playerId = useStore((s) => s.playerId);
+  const token = useStore((s) => s.token);
+  const selfId = useStore((s) => s.selfId) ?? '';
   const roomState = useStore((s) => s.roomState);
   const secret = useStore((s) => s.secret);
 
@@ -28,8 +29,8 @@ export default function App() {
   // On a fresh page load, silently re-join the room from the last session
   // (reload / PWA relaunch) so mid-game players don't land back on Home.
   useEffect(() => {
-    void resumeSession(playerId);
-    // Boot-time only: playerId is stable for the life of the page.
+    void resumeSession(token);
+    // Boot-time only: the token is stable for the life of the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -39,7 +40,7 @@ export default function App() {
     document.documentElement.lang = lng;
   }, [i18n.language]);
 
-  const me = roomState?.players.find((p) => p.id === playerId);
+  const me = roomState?.players.find((p) => p.id === selfId);
   const isHost = !!me?.isHost;
 
   const renderScreen = () => {
@@ -47,35 +48,53 @@ export default function App() {
 
     switch (roomState.phase) {
       case 'lobby':
-        return <LobbyScreen roomState={roomState} isHost={isHost} selfId={playerId} />;
+        return <LobbyScreen roomState={roomState} isHost={isHost} selfId={selfId} />;
       case 'reveal':
-        return <RevealScreen secret={secret} isHost={isHost} />;
+        return (
+          <RevealScreen
+            roomState={roomState}
+            secret={secret}
+            isHost={isHost}
+            selfId={selfId}
+          />
+        );
       case 'describe':
         return (
           <DescribeScreen
             roomState={roomState}
             secret={secret}
             isHost={isHost}
-            selfId={playerId}
+            selfId={selfId}
           />
         );
       case 'vote':
         return (
           <VoteScreen
+            // A fresh screen per ballot: the runoff shares the round number
+            // with the first vote, and a phone that slept through the result
+            // must not carry its old local vote lock into the runoff.
+            key={`${roomState.round}|${roomState.pk?.join(',') ?? ''}`}
             roomState={roomState}
             secret={secret}
             isHost={isHost}
-            selfId={playerId}
+            selfId={selfId}
           />
         );
       case 'voteResult':
         return (
-          <VoteResultScreen roomState={roomState} isHost={isHost} selfId={playerId} />
+          <VoteResultScreen roomState={roomState} isHost={isHost} selfId={selfId} />
         );
       case 'blankGuess':
-        return <BlankGuessScreen roomState={roomState} selfId={playerId} />;
+        return (
+          <BlankGuessScreen
+            key={roomState.round}
+            roomState={roomState}
+            isHost={isHost}
+            selfId={selfId}
+          />
+        );
       case 'ended':
-        return <ResultScreen roomState={roomState} isHost={isHost} />;
+        return <ResultScreen roomState={roomState} isHost={isHost} selfId={selfId} />;
       default:
         return <HomeScreen />;
     }

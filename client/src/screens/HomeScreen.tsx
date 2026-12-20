@@ -12,7 +12,7 @@ const NAME_KEY = 'spy:lastName';
 
 export default function HomeScreen() {
   const { t, i18n } = useTranslation();
-  const playerId = useStore((s) => s.playerId);
+  const token = useStore((s) => s.token);
   const setError = useStore((s) => s.setError);
 
   const [name, setName] = useState(() => {
@@ -50,7 +50,7 @@ export default function HomeScreen() {
     }
     setBusy('create');
     rememberName(trimmed);
-    const res = await createRoom({ playerId, name: trimmed, lang });
+    const res = await createRoom({ token, name: trimmed, lang });
     setBusy(null);
     if (!res.ok && res.error) setError(res.error);
   };
@@ -68,7 +68,7 @@ export default function HomeScreen() {
     }
     setBusy('join');
     rememberName(trimmedName);
-    const res = await joinRoom({ playerId, code: trimmedCode, name: trimmedName });
+    const res = await joinRoom({ token, code: trimmedCode, name: trimmedName });
     setBusy(null);
     if (!res.ok && res.error) setError(res.error);
   };

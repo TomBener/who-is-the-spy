@@ -17,7 +17,7 @@ interface Props {
 
 export default function DescribeScreen({ roomState, secret, isHost, selfId }: Props) {
   const { t } = useTranslation();
-  const { speakingOrder, currentSpeaker, players, config, round } = roomState;
+  const { speakingOrder, currentSpeaker, players, config, round, pk } = roomState;
 
   const byId = new Map(players.map((p) => [p.id, p]));
   const currentId = speakingOrder[currentSpeaker];
@@ -39,8 +39,11 @@ export default function DescribeScreen({ roomState, secret, isHost, selfId }: Pr
   return (
     <Screen>
       <div className="flex items-center justify-between">
-        <span className="label">// {t('describe.title')}</span>
+        <span className="label">// {pk ? t('describe.pkTitle') : t('describe.title')}</span>
       </div>
+      {pk && (
+        <p className="label normal-case text-amber">{t('describe.pkHint')}</p>
+      )}
 
       {/* Now speaking */}
       <Card

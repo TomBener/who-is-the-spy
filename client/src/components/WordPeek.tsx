@@ -12,7 +12,7 @@ interface Props {
 export default function WordPeek({ secret, className }: Props) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const isBlank = secret?.role === 'blank';
+  const isBlank = secret !== null && secret.word === null;
 
   return (
     <button

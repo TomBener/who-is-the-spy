@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { GameConfig, RoomState } from '@spy/shared';
-import { CATEGORIES, MIN_PLAYERS } from '@spy/shared';
+import {
+  CATEGORIES,
+  MIN_PLAYERS,
+  isPlayableSetup,
+  maxSpecialRoles,
+} from '@spy/shared';
 import Screen from '@/components/Screen';
 import Card from '@/components/Card';
 import Button from '@/components/Button';
@@ -27,11 +32,12 @@ export default function LobbyScreen({ roomState, isHost, selfId }: Props) {
   const playerCount = roomState.players.length;
   const config = roomState.config;
 
-  // Roles must leave at least one civilian, so cap specials at total - 1.
-  const specialMax = Math.max(0, playerCount - 1);
+  // Same rule as the server (isPlayableSetup): civilians must outnumber
+  // undercover + 白板, so the steppers stop at maxSpecialRoles.
+  const specialMax = maxSpecialRoles(playerCount);
   const specialUsed = config.undercoverCount + config.blankCount;
 
-  const canStart = playerCount >= MIN_PLAYERS && specialUsed < playerCount;
+  const canStart = isPlayableSetup(playerCount, config.undercoverCount, config.blankCount);
   const remaining = Math.max(0, MIN_PLAYERS - playerCount);
 
   const patchConfig = (patch: Partial<GameConfig>) => {
@@ -171,7 +177,7 @@ export default function LobbyScreen({ roomState, isHost, selfId }: Props) {
                 {t('lobby.needMore', { min: MIN_PLAYERS, remaining })}
               </p>
             )}
-            {playerCount >= MIN_PLAYERS && specialUsed >= playerCount && (
+            {playerCount >= MIN_PLAYERS && specialUsed > specialMax && (
               <p className="label text-center normal-case text-amber">
                 {t('lobby.tooManySpecial')}
               </p>

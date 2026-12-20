@@ -59,8 +59,37 @@ interface SpyShimSocket {
 // ---- Module-level connection state ----
 
 let ws: WebSocket | null = null;
-/** The seat we're bound to; null when not in a room. */
-let current: { code: string; playerId: string } | null = null;
+/** The room + private seat token we're bound to; null when not in a room. */
+let current: { code: string; token: string } | null = null;
+/** Our public seat id, learned from the server's `id` message. */
+let selfId: string | null = null;
+
+/** Latest public state from the server. */
+let lastState: RoomState | null = null;
+
+/**
+ * The last vote / 白板 guess we sent that the server hasn't reflected yet.
+ * A message sent over a dying connection (or while offline) is lost without
+ * any error, which used to leave the vote screen locked on a vote the server
+ * never got. After a reconnect re-binds the seat, the first state tells us
+ * whether it landed; if not, and it's still the same ballot, it is sent again
+ * (never into a later ballot).
+ */
+let pendingAction: {
+  msg: Extract<ClientMsg, { t: 'vote' } | { t: 'blankGuess' }>;
+  /** {@link ballotOf} the state it was cast in. */
+  ballot: string;
+  /** The socket it went out on; null if it couldn't be sent at all. */
+  sentOn: WebSocket | null;
+} | null = null;
+/** True between a fresh `id` (seat re-bound) and the state that follows it. */
+let justBound = false;
+
+/** Identifies one ballot: a round's vote, its PK runoff, or a 白板 guess. */
+function ballotOf(state: RoomState | null): string {
+  if (!state) return '';
+  return `${state.round}|${state.phase}|${state.pk?.join(',') ?? ''}`;
+}
 /** Set when the user deliberately leaves so the close handler won't reconnect. */
 let intentionalClose = false;
 
@@ -83,8 +112,8 @@ const listeners: { [K in EventName]: Array<ListenerMap[K]> } = {
 
 // ---- Session persistence (survive full page reloads) ----
 //
-// The WebSocket dies on reload, but the seat survives on the server (keyed by
-// the persistent playerId). Remembering {code, name} lets the app silently
+// The WebSocket dies on reload, but the seat survives on the server (claimed
+// by this device's private token). Remembering {code, name} lets the app silently
 // re-join the same room on boot instead of dumping the player back on Home.
 
 const SESSION_KEY = 'spy:session';
@@ -186,9 +215,9 @@ function openSocket(code: string): void {
     if (ws !== sock) return; // superseded by a newer socket
     // Successful connection — reset backoff for the next disconnect.
     reconnectDelay = RECONNECT_BASE_MS;
-    const playerId = current?.playerId;
-    if (playerId) {
-      send({ t: 'hello', playerId });
+    const token = current?.token;
+    if (token) {
+      send({ t: 'hello', token });
     }
     emitLocal('connect');
   };
@@ -203,15 +232,20 @@ function openSocket(code: string): void {
     }
     switch (msg.t) {
       case 'state':
+        reconcilePending(msg.state);
         emitLocal('room:state', msg.state);
         break;
       case 'secret':
         emitLocal('you:secret', msg.secret);
         break;
       case 'id':
+        selfId = msg.playerId;
+        justBound = true;
         emitLocal('you:id', msg.playerId);
         break;
       case 'error':
+        // A rejected vote/guess must not be re-sent after the next reconnect.
+        pendingAction = null;
         emitLocal('error', { code: msg.code, message: msg.message });
         break;
     }
@@ -226,6 +260,9 @@ function openSocket(code: string): void {
     if (ev.reason === 'room_not_found' || ev.reason === 'left') {
       intentionalClose = true;
       current = null;
+      selfId = null;
+      lastState = null;
+      pendingAction = null;
       clearSession();
       emitLocal('disconnect');
       emitLocal('room:closed');
@@ -246,19 +283,61 @@ function openSocket(code: string): void {
   };
 }
 
+/**
+ * Drop `pendingAction` once the server state shows it landed (or no longer
+ * applies); re-send it if this is the first state after a re-bind and it
+ * didn't go out on the current socket.
+ */
+function reconcilePending(state: RoomState): void {
+  lastState = state;
+  const rebound = justBound;
+  justBound = false;
+  if (!pendingAction) return;
+
+  const me = state.players.find((p) => p.id === selfId);
+  let stillNeeded = ballotOf(state) === pendingAction.ballot;
+  const msg = pendingAction.msg;
+  if (!stillNeeded) {
+    // A later ballot: the old vote must not land there.
+  } else if (msg.t === 'vote') {
+    const targetId = msg.targetId;
+    const target = state.players.find((p) => p.id === targetId);
+    stillNeeded =
+      state.phase === 'vote' && !!me?.alive && !me.hasVoted && !!target?.alive;
+  } else {
+    stillNeeded =
+      state.phase === 'blankGuess' && state.eliminated?.playerId === selfId;
+  }
+
+  if (!stillNeeded) pendingAction = null;
+  else if (rebound && pendingAction.sentOn !== ws) sendPending();
+}
+
+/** Send `pendingAction`, remembering which socket carried it. */
+function sendPending(): void {
+  if (!pendingAction) return;
+  if (send(pendingAction.msg)) pendingAction.sentOn = ws;
+}
+
 /** Open a fresh connection for a known seat. */
-function connect(code: string, playerId: string): void {
-  current = { code, playerId };
+function connect(code: string, token: string): void {
+  current = { code, token };
+  selfId = null;
+  lastState = null;
+  pendingAction = null;
   intentionalClose = false;
   reconnectDelay = RECONNECT_BASE_MS;
   clearReconnectTimer();
   openSocket(code);
 }
 
-function send(msg: ClientMsg): void {
+/** Send if the socket is open; returns whether it was handed to the socket. */
+function send(msg: ClientMsg): boolean {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(msg));
+    return true;
   }
+  return false;
 }
 
 /** Deliberately tear down the connection and stop auto-reconnect. */
@@ -266,6 +345,9 @@ function leave(): void {
   intentionalClose = true;
   clearReconnectTimer();
   current = null;
+  selfId = null;
+  lastState = null;
+  pendingAction = null;
   clearSession();
   reconnectDelay = RECONNECT_BASE_MS;
   if (ws) {
@@ -309,11 +391,24 @@ export const socket: SpyShimSocket = {
       case 'phase:next':
         send({ t: 'phaseNext' });
         break;
+      case 'reveal:seen':
+        send({ t: 'seen' });
+        break;
       case 'game:vote':
-        send({ t: 'vote', targetId: (payload as { targetId: string }).targetId });
+        pendingAction = {
+          msg: { t: 'vote', targetId: (payload as { targetId: string }).targetId },
+          ballot: ballotOf(lastState),
+          sentOn: null,
+        };
+        sendPending();
         break;
       case 'blank:guess':
-        send({ t: 'blankGuess', guess: (payload as { guess: string }).guess });
+        pendingAction = {
+          msg: { t: 'blankGuess', guess: (payload as { guess: string }).guess },
+          ballot: ballotOf(lastState),
+          sentOn: null,
+        };
+        sendPending();
         break;
       case 'game:restart':
         send({ t: 'restart' });
@@ -348,7 +443,7 @@ export async function createRoom(payload: CreateRoomPayload): Promise<AckResult>
   const result = await postAck(API_CREATE, payload);
   if (result.ok && result.code) {
     saveSession({ code: result.code, name: payload.name });
-    connect(result.code, payload.playerId);
+    connect(result.code, payload.token);
   }
   return result;
 }
@@ -358,7 +453,7 @@ export async function joinRoom(payload: JoinRoomPayload): Promise<AckResult> {
   const result = await postAck(API_JOIN, payload);
   if (result.ok) {
     saveSession({ code: payload.code, name: payload.name });
-    connect(payload.code, payload.playerId);
+    connect(payload.code, payload.token);
   }
   return result;
 }
@@ -368,10 +463,17 @@ export async function joinRoom(payload: JoinRoomPayload): Promise<AckResult> {
  * relaunch). Silent: a stale or missing session just clears itself. Returns
  * true when a resume was attempted successfully.
  */
-export async function resumeSession(playerId: string): Promise<boolean> {
+export async function resumeSession(token: string): Promise<boolean> {
   const session = getSession();
   if (!session) return false;
-  const result = await joinRoom({ playerId, code: session.code, name: session.name });
+  // Opened from an invite link / QR for a different room: that's where the
+  // player wants to go, so don't pull them back into the old one.
+  const linked = new URLSearchParams(location.search).get('code')?.trim().toUpperCase();
+  if (linked && linked !== session.code.toUpperCase()) {
+    clearSession();
+    return false;
+  }
+  const result = await joinRoom({ token, code: session.code, name: session.name });
   if (!result.ok) {
     clearSession();
     return false;

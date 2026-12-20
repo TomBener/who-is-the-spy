@@ -7,8 +7,10 @@ A multi-device party game for playing **谁是卧底 (Who is the Spy)** face-to-
 - One player **creates a room** and shares a 4-letter code / QR.
 - Everyone **joins from their own phone** and enters a name.
 - The host configures the game (player count is automatic, number of **undercover** spies, optional **白板 / Mr.White**, word category) and starts.
-- Each phone privately receives **only its own secret word** — the server never sends the full identity map, so opening devtools can't reveal the spy.
-- Players describe their word out loud in turn, then **vote** in-app. The app reveals the eliminated player's role and checks win conditions.
+- Each phone privately receives **only its own secret word** — not even its own side (civilian vs undercover); only 白板 knows, because it gets no word. The server never sends the full identity map, so opening devtools can't reveal the spy.
+- Players describe their word out loud in turn, then **vote** in-app. The app reveals the eliminated player's **role only** (their word stays secret, or the spies would learn the civilian word) and checks win conditions.
+- **Ties go to a PK runoff:** the tied players describe once more and everyone votes again, only among them. If the runoff ties too (or nobody votes), no one is out and a new round starts.
+- When the game ends, everyone sees both words and every player's role.
 
 ## Architecture
 
@@ -23,7 +25,9 @@ who-is-the-spy/
 
 Room create/join go over HTTP POST (`/api/create`, `/api/join`); all live game traffic rides a native WebSocket (`/ws?code=XXXX`) into the room's Durable Object, which persists state to DO storage (hibernation-safe).
 
-**Design rule:** role/word assignment is *server-authoritative*. The server sends each socket only its own `secret` message; the broadcast `state` never contains roles or words (until the game ends).
+**Design rule:** role/word assignment is *server-authoritative*. The server sends each socket only its own `secret` message (its word, never its role); the broadcast `state` never contains anyone's word, and no role except an eliminated player's, until the game ends.
+
+**Seat identity:** each device keeps a private random `token` (localStorage) that create/join/`hello` send to claim a seat. Everyone else only ever sees the seat's public id, which the server issues separately, so a public id read from a broadcast can't be used to take over someone's seat or read their word. Rooms saved before tokens existed are discarded on load.
 
 ## Develop
 

@@ -36,24 +36,32 @@ export interface PublicPlayer {
   isHost: boolean;
   connected: boolean;
   alive: boolean;
+  /** True once this player has opened their word during `reveal`. */
+  hasSeen: boolean;
   /** True once this player has cast a vote in the current `vote` phase. */
   hasVoted: boolean;
   /** Votes received — only populated during `voteResult`. */
   votesReceived: number;
 }
 
-/** Private payload sent over `you:secret` to a single socket. */
+/**
+ * Private payload sent over `you:secret` to a single socket. Deliberately
+ * carries no role: a civilian and an undercover can't tell which side they
+ * are on, not even from devtools. Only 白板 knows, because it has no word.
+ */
 export interface SecretAssignment {
-  role: Role;
-  /** The secret word, or null when role === 'blank'. */
+  /** The secret word, or null for 白板 / Mr.White. */
   word: string | null;
 }
 
+/**
+ * Who was just voted out. Only the role is public; the word stays secret until
+ * the game ends, or the spies and 白板 would learn the civilian word from it.
+ */
 export interface EliminatedInfo {
   playerId: string;
   name: string;
   role: Role;
-  word: string | null;
 }
 
 /** Full public room snapshot, broadcast on every change via `room:state`. */
@@ -70,10 +78,18 @@ export interface RoomState {
   currentSpeaker: number;
   /** Most recently eliminated player; shown during `voteResult` / `blankGuess`. */
   eliminated: EliminatedInfo | null;
+  /**
+   * Players in a PK runoff after a tied vote: only they speak, and votes may
+   * only target them. Null outside a runoff. During `voteResult` a non-null
+   * value means "a runoff comes next".
+   */
+  pk: string[] | null;
   /** Set when phase === 'ended'. */
   winner: Winner | null;
   /** The word pair, revealed to everyone ONLY when phase === 'ended'. */
   revealWords: { civilian: string; undercover: string } | null;
+  /** Every player's role (playerId -> role), revealed ONLY when phase === 'ended'. */
+  revealRoles: Record<string, Role> | null;
 }
 
 export const DEFAULT_CONFIG: GameConfig = {
@@ -87,3 +103,26 @@ export const DEFAULT_CONFIG: GameConfig = {
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 16;
 export const ROOM_CODE_LENGTH = 4;
+
+/**
+ * Most undercover + 白板 a game of `playerCount` may have: civilians must
+ * outnumber them, or the spies would win before the first vote.
+ */
+export function maxSpecialRoles(playerCount: number): number {
+  return Math.max(0, Math.floor((playerCount - 1) / 2));
+}
+
+/** The one start rule, shared so the lobby's Start button matches the server. */
+export function isPlayableSetup(
+  playerCount: number,
+  undercoverCount: number,
+  blankCount: number,
+): boolean {
+  return (
+    playerCount >= MIN_PLAYERS &&
+    playerCount <= MAX_PLAYERS &&
+    undercoverCount >= 1 &&
+    blankCount >= 0 &&
+    undercoverCount + blankCount <= maxSpecialRoles(playerCount)
+  );
+}

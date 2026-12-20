@@ -1,23 +1,37 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import type { SecretAssignment } from '@spy/shared';
+import type { RoomState, SecretAssignment } from '@spy/shared';
 import Screen from '@/components/Screen';
 import Button from '@/components/Button';
 import Stamp from '@/components/Stamp';
 import { socket } from '@/lib/socket';
+import { joinNames } from '@/lib/names';
 
 interface Props {
+  roomState: RoomState;
   secret: SecretAssignment | null;
   isHost: boolean;
+  selfId: string;
 }
 
-export default function RevealScreen({ secret, isHost }: Props) {
-  const { t } = useTranslation();
+export default function RevealScreen({ roomState, secret, isHost, selfId }: Props) {
+  const { t, i18n } = useTranslation();
   const [revealed, setRevealed] = useState(false);
 
   // 白板 / Mr.White has no word — shown only AFTER declassifying (no pre-tell).
-  const isBlank = secret?.role === 'blank';
+  const isBlank = secret !== null && secret.word === null;
+
+  const players = roomState.players;
+  const seenCount = players.filter((p) => p.hasSeen).length;
+  const notSeen = players.filter((p) => !p.hasSeen);
+  const iHaveSeen = !!players.find((p) => p.id === selfId)?.hasSeen;
+
+  const toggle = () => {
+    // Tell the table once, the first time this player opens the card.
+    if (!revealed && !iHaveSeen && secret) socket.emit('reveal:seen');
+    setRevealed((v) => !v);
+  };
 
   return (
     <Screen center>
@@ -30,7 +44,7 @@ export default function RevealScreen({ secret, isHost }: Props) {
           Civilian vs undercover are intentionally identical. */}
       <button
         type="button"
-        onClick={() => setRevealed((v) => !v)}
+        onClick={toggle}
         className="no-select panel relative block w-full overflow-hidden rounded-sm text-left shadow-panel active:translate-y-px"
       >
         {/* file header strip */}
@@ -76,12 +90,31 @@ export default function RevealScreen({ secret, isHost }: Props) {
 
       {revealed && (
         <p className="label animate-fade-in text-center normal-case text-paper-faint">
-          {t('reveal.hideAgain')} · {t('reveal.seen')}
+          {t('reveal.tapToHide')}
         </p>
       )}
 
-      {isHost && (
-        <Button onClick={() => socket.emit('phase:next')}>{t('reveal.hostStart')}</Button>
+      {/* Who's still reading — so nobody has to ask out loud. */}
+      <div className="text-center">
+        <p className="label normal-case tabular-nums text-paper-dim">
+          {t('reveal.seenProgress', { seen: seenCount, total: players.length })}
+        </p>
+        {notSeen.length > 0 && (
+          <p className="label mt-1 normal-case text-paper-faint">
+            {t('reveal.notSeenYet', { names: joinNames(notSeen.map((p) => p.name), i18n.language) })}
+          </p>
+        )}
+      </div>
+
+      {isHost ? (
+        <Button
+          variant={notSeen.length > 0 ? 'secondary' : 'primary'}
+          onClick={() => socket.emit('phase:next')}
+        >
+          {notSeen.length > 0 ? t('reveal.hostStartAnyway') : t('reveal.hostStart')}
+        </Button>
+      ) : (
+        <p className="label text-center normal-case text-paper-faint">{t('common.waitingHost')}</p>
       )}
     </Screen>
   );
