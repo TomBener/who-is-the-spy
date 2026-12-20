@@ -44,6 +44,8 @@ Open http://localhost:5173 on several devices/tabs on the same network.
 npm run deploy         # builds the client into client/dist, then deploys the Worker (serves SPA + API)
 ```
 
+Every push to `main` runs the same deploy in GitHub Actions (`.github/workflows/deploy.yml`), using the repo secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. A push that changes only Markdown files does not deploy.
+
 ## Status
 
 v1 scope: create/join room · private per-phone word · in-app voting + auto win-detection · 白板/Mr.White role · built-in bilingual word bank.
