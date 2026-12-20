@@ -23,6 +23,8 @@ const en = {
       round: 'Round {{n}}',
       out: 'Out',
       resuming: 'Rejoining your room…',
+      themeToLight: 'Switch to light theme',
+      themeToDark: 'Switch to dark theme',
     },
     home: {
       namePlaceholder: 'Your nickname',

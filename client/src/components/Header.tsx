@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import LangToggle from './LangToggle';
+import ThemeToggle from './ThemeToggle';
 import { Dots } from './Screen';
 import { useStore } from '@/store';
 
@@ -27,8 +28,8 @@ export function Mark({ className }: { className?: string }) {
 
 /**
  * Top bar. In a room: app mark + title, the room code (outside the lobby,
- * which shows it large), a leave button and the language switch. On Home only
- * the language switch: the page's own masthead carries the title.
+ * which shows it large), a leave button, and the theme and language switches.
+ * On Home only the two switches: the page's own masthead carries the title.
  */
 export default function Header() {
   const { t } = useTranslation();
@@ -61,9 +62,9 @@ export default function Header() {
     >
       <div className="mx-auto flex h-12 w-full max-w-md items-center justify-between gap-3">
         {roomState ? (
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="brand flex min-w-0 flex-1 items-center gap-2">
             <Mark className="h-5 w-5 shrink-0 text-amber" />
-            <h1 className="truncate text-base font-bold text-paper">{t('app.title')}</h1>
+            <h1 className="brand-title truncate text-base font-bold text-paper">{t('app.title')}</h1>
           </div>
         ) : (
           <span />
@@ -99,6 +100,7 @@ export default function Header() {
               </svg>
             </button>
           )}
+          <ThemeToggle />
           <LangToggle />
         </div>
       </div>

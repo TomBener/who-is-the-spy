@@ -3,12 +3,22 @@
 @tailwind utilities;
 
 @layer base {
+  /* Follow the phone's light/dark setting unless the player pinned one
+     (data-theme, set by src/lib/theme.ts); the palettes live in
+     tailwind.config.js. color-scheme themes native UI (scrollbars, pickers). */
   :root {
-    color-scheme: dark;
+    color-scheme: light dark;
     /* Keep focused fields clear of the sticky header and the bottom action
        bar when the browser scrolls them into view. */
     scroll-padding-top: 5rem;
     scroll-padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
   }
 
   html,
@@ -18,7 +28,7 @@
   }
 
   html {
-    background-color: #0a0a0b;
+    background-color: rgb(var(--noir-950));
     /* No double-tap zoom (taps register at once); pinch zoom still works. */
     touch-action: manipulation;
     -webkit-text-size-adjust: 100%;
@@ -27,8 +37,8 @@
 
   body {
     margin: 0;
-    background-color: #0a0a0b;
-    color: #ece8df;
+    background-color: rgb(var(--noir-950));
+    color: rgb(var(--paper));
     font-family: theme('fontFamily.sans');
     line-height: 1.55;
     letter-spacing: 0.01em;
@@ -47,8 +57,8 @@
     pointer-events: none;
     background: radial-gradient(
       130% 60% at 50% -12%,
-      rgba(245, 166, 35, 0.09),
-      rgba(245, 166, 35, 0) 55%
+      rgb(245 166 35 / var(--spotlight-alpha)),
+      rgb(245 166 35 / 0) 55%
     );
   }
 
@@ -80,9 +90,10 @@
     letter-spacing: inherit;
   }
 
-  /* One clear keyboard focus ring everywhere (amber is 9:1 on the page). */
+  /* One clear keyboard focus ring everywhere (amber ink is >= 5:1 on the
+     page in both themes). */
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2px solid #f5a623;
+    outline: 2px solid rgb(var(--amber));
     outline-offset: 2px;
   }
 
@@ -93,21 +104,17 @@
     outline: none;
   }
 
-  /* Native dropdowns: match the dark theme. The closed control is styled via
-     .field; these force a dark color-scheme + dark option list so the popup
-     isn't light in any browser. */
-  select {
-    color-scheme: dark;
-  }
+  /* Native dropdowns: the closed control is styled via .field; the option
+     list follows the theme too. */
   option,
   optgroup {
-    background-color: #1b1b1f; /* noir-800 */
-    color: #ece8df; /* paper */
+    background-color: rgb(var(--noir-800));
+    color: rgb(var(--paper));
   }
 
   ::selection {
-    background: #f5a623;
-    color: #0a0a0b;
+    background: theme('colors.amber.fill');
+    color: theme('colors.on-amber');
   }
 }
 
@@ -225,11 +232,39 @@
     bottom: 100%;
     height: 1.5rem;
     pointer-events: none;
-    background: linear-gradient(to bottom, rgba(10, 10, 11, 0), #0a0a0b);
+    background: linear-gradient(to bottom, rgb(var(--noir-950) / 0), rgb(var(--noir-950)));
   }
 
   .app-header {
     view-transition-name: app-header;
+  }
+
+  /* In-room header: when the room code and the buttons leave too little
+     room for the title, keep the mark and hide the words visually (screen
+     readers still read them) instead of cutting them off. The widths are
+     the mark plus "Who is the Spy" (145px) and plus 谁是卧底 (93px). */
+  .brand {
+    container-type: inline-size;
+  }
+  @container (width < 9.125rem) {
+    .brand-title:lang(en) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  @container (width < 6rem) {
+    .brand-title {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 }
 

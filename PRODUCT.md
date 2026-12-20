@@ -33,6 +33,6 @@ Noir dossier / interrogation-room: classified files, redacted bars, case numbers
 ## Accessibility & Inclusion
 
 - Mobile-first, one-hand use; large tap targets (≥44px) for voting under time pressure.
-- Dark theme only (party/evening context); amber accent on near-black must keep ≥4.5:1 for body text.
+- Light and dark themes: follows the phone's setting, with a header toggle to switch; text keeps ≥4.5:1 contrast in both.
 - Works on low-end phones over flaky venue Wi-Fi: reconnect must self-heal, payloads stay tiny.
 - Respect `prefers-reduced-motion` for the stamp/flicker animations.

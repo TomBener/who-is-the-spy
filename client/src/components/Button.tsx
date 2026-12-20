@@ -28,7 +28,7 @@ const sizes: Record<Size, string> = {
 const variants: Record<Variant, string> = {
   // Disabled primary turns neutral: dimmed amber reads as muddy brown.
   primary:
-    'border-amber-600 bg-amber text-noir-950 hover:bg-amber-400 active:bg-amber-600 ' +
+    'border-amber-fill-press bg-amber-fill text-on-amber hover:bg-amber-fill-hover active:bg-amber-fill-press ' +
     'disabled:border-noir-700 disabled:bg-noir-850 disabled:text-paper-faint',
   secondary:
     'border-noir-600 bg-noir-900 text-paper hover:border-noir-500 hover:bg-noir-850 active:bg-noir-800 ' +

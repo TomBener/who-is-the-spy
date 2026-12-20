@@ -95,7 +95,7 @@ export default function RevealScreen({ roomState, secret, isHost, selfId }: Prop
 
             {/* The cover: wipes off to the left when declassified. */}
             <span
-              className="redaction absolute inset-0 grid place-items-center bg-black"
+              className="redaction theme-dark absolute inset-0 grid place-items-center bg-black"
               data-open={revealed}
               aria-hidden={revealed}
             >

@@ -1,3 +1,78 @@
+/*
+ * Two palettes behind one set of class names. Names follow the dark theme:
+ * `noir` = surfaces (950 is the page; higher numbers sit further from it),
+ * `paper` = text, `amber` = accent ink, `alert` = red ink.
+ *
+ * Dark is the default. Light applies when the phone prefers light (unless the
+ * player pinned dark) or when the player pinned light; the pin is the
+ * `data-theme` attribute on <html> (src/lib/theme.ts, index.html).
+ *
+ * Text tiers keep >= 4.5:1 on every surface from the page to noir-800 in both
+ * themes (paper-ghost is decoration only, never text).
+ */
+const palettes = {
+  dark: {
+    // Near-black surfaces (warm-neutral, NOT blue); depth comes from hairline
+    // borders, not gradients.
+    'noir-950': '#0a0a0b',
+    'noir-900': '#0f0f11',
+    'noir-850': '#151517',
+    'noir-800': '#1b1b1f',
+    'noir-700': '#2a2a30',
+    'noir-600': '#3c3c44',
+    'noir-500': '#52525b',
+    // Interrogation-lamp amber: the single hot accent.
+    amber: '#f5a623',
+    'amber-300': '#f9c662',
+    'amber-400': '#f7b84b',
+    'amber-600': '#d2860f',
+    'amber-700': '#9c6309',
+    // Alert red: used sparingly (eliminate / spy reveal).
+    alert: '#e0524a',
+    'alert-400': '#e86a63',
+    'alert-600': '#b3322b',
+    // Warm off-white "paper" text and its muted tiers.
+    paper: '#ece8df',
+    'paper-dim': '#a29e94',
+    'paper-faint': '#8a867e',
+    'paper-ghost': '#5f5c57',
+  },
+  light: {
+    // Warm paper; surfaces step darker the further they sit from the page.
+    'noir-950': '#f6f3ec',
+    'noir-900': '#f0ece4',
+    'noir-850': '#ebe6dc',
+    'noir-800': '#e3ddd1',
+    'noir-700': '#d3ccbe',
+    'noir-600': '#a9a090',
+    'noir-500': '#8f8676',
+    // Amber and red are deepened so they still read as ink on paper. The
+    // 300 tier points toward the text color in both themes.
+    amber: '#8a4e00',
+    'amber-300': '#6f3d00',
+    'amber-400': '#7c4600',
+    'amber-600': '#a35d00',
+    'amber-700': '#b86c08',
+    alert: '#b42318',
+    'alert-400': '#c33a2e',
+    'alert-600': '#8e1c13',
+    paper: '#1f1c17',
+    'paper-dim': '#555048',
+    'paper-faint': '#67615a',
+    'paper-ghost': '#a69e8f',
+  },
+};
+
+// Lamp glow at the top of the page (body::before), per theme.
+const spotlight = { dark: '0.09', light: '0.08' };
+
+const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ');
+const themeVars = (name) => ({
+  ...Object.fromEntries(Object.entries(palettes[name]).map(([k, hex]) => [`--${k}`, channels(hex)])),
+  '--spotlight-alpha': spotlight[name],
+});
+const v = (name) => `rgb(var(--${name}) / <alpha-value>)`;
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -8,42 +83,44 @@ export default {
   },
   theme: {
     extend: {
+      // Every palette color is an `r g b` custom property (see `palettes`
+      // below), so one class name serves both themes and alpha modifiers
+      // like `border-amber/40` still work.
       colors: {
-        // Near-black surfaces (warm-neutral, NOT blue). Depth comes from hairline
-        // borders, not gradients.
         noir: {
-          950: '#0a0a0b',
-          900: '#0f0f11',
-          850: '#151517',
-          800: '#1b1b1f',
-          700: '#2a2a30', // hairline borders
-          600: '#3c3c44',
-          500: '#52525b',
+          950: v('noir-950'),
+          900: v('noir-900'),
+          850: v('noir-850'),
+          800: v('noir-800'),
+          700: v('noir-700'), // hairline borders
+          600: v('noir-600'),
+          500: v('noir-500'),
         },
-        // Interrogation-lamp amber — the single hot accent.
         amber: {
-          DEFAULT: '#f5a623',
-          300: '#f9c662',
-          400: '#f7b84b',
-          500: '#f5a623',
-          600: '#d2860f',
-          700: '#9c6309',
+          DEFAULT: v('amber'),
+          300: v('amber-300'),
+          400: v('amber-400'),
+          500: v('amber'),
+          600: v('amber-600'),
+          700: v('amber-700'),
+          // Fills that carry text (primary button, "your turn" chip): the
+          // bright lamp amber in both themes, always with `text-on-amber`.
+          fill: '#f5a623',
+          'fill-hover': '#f7b84b',
+          'fill-press': '#d2860f',
         },
-        // Alert red — used sparingly (eliminate / spy reveal).
+        'on-amber': '#0a0a0b',
         alert: {
-          DEFAULT: '#e0524a',
-          400: '#e86a63',
-          500: '#e0524a',
-          600: '#b3322b',
+          DEFAULT: v('alert'),
+          400: v('alert-400'),
+          500: v('alert'),
+          600: v('alert-600'),
         },
-        // Warm off-white "paper" text + muted tiers. dim and faint both stay
-        // >= 4.5:1 on every noir surface (800 and darker), so secondary text
-        // is still readable; ghost is for decoration only, never for text.
         paper: {
-          DEFAULT: '#ece8df',
-          dim: '#a29e94',
-          faint: '#8a867e',
-          ghost: '#5f5c57',
+          DEFAULT: v('paper'),
+          dim: v('paper-dim'),
+          faint: v('paper-faint'),
+          ghost: v('paper-ghost'),
         },
       },
       fontFamily: {
@@ -89,8 +166,8 @@ export default {
         },
         // "It's your turn": the speaker card's ring flares twice, then rests.
         'turn-flare': {
-          '0%, 100%': { boxShadow: '0 0 0 0 rgba(245,166,35,0)' },
-          '30%': { boxShadow: '0 0 0 6px rgba(245,166,35,0.28)' },
+          '0%, 100%': { boxShadow: '0 0 0 0 rgb(245 166 35 / 0)' },
+          '30%': { boxShadow: '0 0 0 6px rgb(245 166 35 / 0.28)' },
         },
         dots: {
           '0%, 100%': { opacity: '0.25' },
@@ -112,5 +189,18 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    ({ addBase }) => {
+      addBase({
+        ':root': themeVars('dark'),
+        '@media (prefers-color-scheme: light)': {
+          ':root:not([data-theme="dark"])': themeVars('light'),
+        },
+        ':root[data-theme="light"]': themeVars('light'),
+        // Pieces that stay dark in both themes (the reveal card's black
+        // redaction bar keeps light text on it).
+        '.theme-dark': { ...themeVars('dark'), colorScheme: 'dark' },
+      });
+    },
+  ],
 };

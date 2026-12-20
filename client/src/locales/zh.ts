@@ -23,6 +23,8 @@ const zh = {
       round: '第 {{n}} 轮',
       out: '出局',
       resuming: '正在回到房间…',
+      themeToLight: '切换到亮色',
+      themeToDark: '切换到暗色',
     },
     home: {
       namePlaceholder: '你的昵称',

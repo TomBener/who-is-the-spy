@@ -87,7 +87,7 @@ export default function DescribeScreen({ roomState, secret, isHost, selfId }: Pr
             {currentPlayer?.name ?? '—'}
           </p>
           {isMyTurn && (
-            <p className="mt-3 rounded-sm bg-amber px-3 py-1 text-sm font-semibold text-noir-950">
+            <p className="mt-3 rounded-sm bg-amber-fill px-3 py-1 text-sm font-semibold text-on-amber">
               {t('describe.youAreUp')}
             </p>
           )}
